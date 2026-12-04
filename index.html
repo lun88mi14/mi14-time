@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mi14-time · 时间和汇率</title>
+<style>
+  body{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:640px;margin:40px auto;padding:0 20px;color:#222;line-height:1.6}
+  h1{font-size:22px;margin-bottom:4px}
+  h2{font-size:18px;margin:32px 0 4px}
+  p.sub{color:#666;margin-top:0;font-size:14px}
+  label{display:block;font-size:14px;color:#555;margin:16px 0 6px}
+  input,select{font-size:16px;padding:9px 10px;border:1px solid #ccc;border-radius:8px;width:100%;box-sizing:border-box}
+  .row{display:flex;gap:10px;margin-top:12px}
+  .row>*{flex:1}
+  button{font-size:15px;padding:10px;border:1px solid #ddd;background:#f6f6f6;border-radius:8px;cursor:pointer}
+  button.primary{background:#222;color:#fff;border-color:#222}
+  .card{border:1px solid #e5e5e5;border-radius:12px;padding:14px 16px;margin-top:12px}
+  .card .place{font-size:14px;color:#666}
+  .card .time{font-size:24px;font-weight:700;margin:2px 0}
+  .time-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .card .rate{font-size:14px;color:#666;white-space:nowrap}
+  .card .week{font-size:14px;color:#666}
+  .card .sub2{font-size:13px;color:#888}
+  .note{font-size:13px;color:#888;margin-top:20px}
+  .result{font-size:20px;font-weight:700;margin-top:12px}
+</style>
+</head>
+<body>
+<h1>mi14-time</h1>
+<p class="sub">时间换算 + 实时汇率，都在一个页面。</p>
+
+<h2>现在 · 实时</h2>
+<p class="sub">每秒自动更新。</p>
+<div id="live"></div>
+
+<h2>时间换算</h2>
+<p class="sub">输入中国时间，看看澳洲、日本、美国是几点。</p>
+<label for="cn">中国时间（Asia/Shanghai）</label>
+<input type="datetime-local" id="cn">
+<div class="row">
+  <button class="primary" id="nowBtn">现在</button>
+  <button id="copyBtn">复制结果</button>
+</div>
+<div id="results"></div>
+
+<h2>实时汇率</h2>
+<p class="sub">按 1 外币 = 多少人民币显示，免费接口每天更新一次官方参考价，不是每秒跳动的牌价。</p>
+<div id="rates"><div class="card"><div class="place">汇率加载中…</div></div></div>
+<div class="row">
+  <button id="refreshRates">刷新汇率</button>
+</div>
+<p class="note" id="rateMeta"></p>
+
+<h2>金额换算</h2>
+<label for="amount">金额</label>
+<input type="number" id="amount" value="1" min="0" step="any" inputmode="decimal">
+<div class="row">
+  <div>
+    <label for="fromCur">从</label>
+    <select id="fromCur">
+      <option value="AUD" selected>澳元 AUD</option>
+      <option value="USD">美元 USD</option>
+      <option value="JPY">日元 JPY</option>
+      <option value="CNY">人民币 CNY</option>
+    </select>
+  </div>
+  <div>
+    <label for="toCur">到</label>
+    <select id="toCur">
+      <option value="CNY" selected>人民币 CNY</option>
+      <option value="USD">美元 USD</option>
+      <option value="AUD">澳元 AUD</option>
+      <option value="JPY">日元 JPY</option>
+    </select>
+  </div>
+</div>
+<div class="row">
+  <button id="swapBtn">互换</button>
+</div>
+<div class="result" id="convertResult">汇率加载中…</div>
+
+<p class="note">时间在浏览器里算，不发到任何地方。汇率来自 Frankfurter（欧洲央行参考价），失败时自动换备用接口 open.er-api.com。澳洲默认悉尼时间，美国同时显示洛杉矶和纽约。</p>
+
+<script>
+// ---- 时间 ----
+function tzOffsetMs(date, tz) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const p = {};
+  for (const x of dtf.formatToParts(date)) p[x.type] = x.value;
+  const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+  return asUTC - date.getTime();
+}
+function chinaWallToDate(y, mo, d, h, mi) {
+  let guess = Date.UTC(y, mo - 1, d, h, mi, 0);
+  let off = tzOffsetMs(new Date(guess), 'Asia/Shanghai');
+  let utc = guess - off;
+  off = tzOffsetMs(new Date(utc), 'Asia/Shanghai');
+  utc = guess - off;
+  return new Date(utc);
+}
+function fmt(date, tz) {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+}
+function fmtSec(date, tz) {
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date);
+}
+function toInputValue(date) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const p = {};
+  for (const x of parts) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+const LIVE_ZONES = [
+  { name: '中国 · 北京', tz: 'Asia/Shanghai' },
+  { name: '澳洲 · 悉尼', tz: 'Australia/Sydney' },
+  { name: '日本 · 东京', tz: 'Asia/Tokyo' },
+  { name: '美国 · 洛杉矶', tz: 'America/Los_Angeles' },
+  { name: '美国 · 纽约', tz: 'America/New_York' },
+];
+const CONVERT_ZONES = [
+  { name: '澳洲 · 悉尼', tz: 'Australia/Sydney' },
+  { name: '日本 · 东京', tz: 'Asia/Tokyo' },
+  { name: '美国 · 洛杉矶', tz: 'America/Los_Angeles' },
+  { name: '美国 · 纽约', tz: 'America/New_York' },
+];
+
+const input = document.getElementById('cn');
+const results = document.getElementById('results');
+const liveEl = document.getElementById('live');
+
+function rateText(tz) {
+  if (typeof ratesPerCNY === 'undefined' || !ratesPerCNY) return '汇率加载中…';
+  if (tz === 'Australia/Sydney') return `1 AUD = ${(1 / ratesPerCNY.AUD).toFixed(2)} CNY`;
+  if (tz === 'Asia/Tokyo') return `100 JPY = ${(100 / ratesPerCNY.JPY).toFixed(2)} CNY`;
+  if (tz === 'America/Los_Angeles' || tz === 'America/New_York') return `1 USD = ${(1 / ratesPerCNY.USD).toFixed(2)} CNY`;
+  return '基准 · 1 CNY';
+}
+
+function renderLive() {
+  const now = new Date();
+  liveEl.innerHTML = LIVE_ZONES.map(z => {
+    const wd = new Intl.DateTimeFormat('zh-CN', { timeZone: z.tz, weekday: 'long' }).format(now);
+    return `<div class="card"><div class="place">${z.name}</div><div class="time-row"><div class="time">${fmtSec(now, z.tz)}</div><div class="rate">${rateText(z.tz)}</div></div><div class="week">${wd}</div></div>`;
+  }).join('');
+}
+
+function renderConvert() {
+  if (!input.value) return;
+  const [d, t] = input.value.split('T');
+  const [y, mo, da] = d.split('-').map(Number);
+  const [h, mi] = t.split(':').map(Number);
+  const date = chinaWallToDate(y, mo, da, h, mi);
+  results.innerHTML = CONVERT_ZONES.map(z => {
+    const wd = new Intl.DateTimeFormat('zh-CN', { timeZone: z.tz, weekday: 'long' }).format(date);
+    return `<div class="card"><div class="place">${z.name}</div><div class="time-row"><div class="time">${fmt(date, z.tz)}</div><div class="rate">${rateText(z.tz)}</div></div><div class="week">${wd}</div></div>`;
+  }).join('');
+}
+
+function setNow() {
+  input.value = toInputValue(new Date());
+  renderConvert();
+}
+
+input.addEventListener('input', renderConvert);
+document.getElementById('nowBtn').addEventListener('click', setNow);
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  const text = results.innerText || '';
+  try { await navigator.clipboard.writeText('中国 ' + input.value.replace('T',' ') + '\n' + text); } catch(e) {}
+});
+
+// ---- 汇率 ----
+let ratesPerCNY = null; // 1 CNY = ? 外币
+let rateDate = '';
+let rateSource = '';
+
+function fmtMoney(n, cur) {
+  return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: cur, maximumFractionDigits: cur === 'JPY' ? 0 : 2 }).format(n);
+}
+function perForeignInCNY(cur) {
+  if (!ratesPerCNY || !ratesPerCNY[cur]) return null;
+  return 1 / ratesPerCNY[cur];
+}
+
+function renderRates() {
+  const el = document.getElementById('rates');
+  const meta = document.getElementById('rateMeta');
+  if (!ratesPerCNY) {
+    el.innerHTML = '<div class="card"><div class="place">汇率暂不可用，请检查网络后点刷新。</div></div>';
+    meta.textContent = '';
+    renderConvertAmount();
+    renderLive();
+    renderConvert();
+    return;
+  }
+  const aud = perForeignInCNY('AUD');
+  const usd = perForeignInCNY('USD');
+  const jpy100 = perForeignInCNY('JPY') * 100;
+  el.innerHTML = [
+    { name: '澳元 AUD', main: `1 AUD = ${aud.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.AUD.toFixed(4)} AUD` },
+    { name: '美元 USD', main: `1 USD = ${usd.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.USD.toFixed(4)} USD` },
+    { name: '日元 JPY', main: `100 JPY = ${jpy100.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.JPY.toFixed(2)} JPY` },
+  ].map(x => `<div class="card"><div class="place">${x.name}</div><div class="time">${x.main}</div><div class="sub2">${x.sub}</div></div>`).join('');
+  meta.textContent = rateDate ? `汇率日期：${rateDate} · 来源：${rateSource}` : `来源：${rateSource}`;
+  renderConvertAmount();
+  renderLive();
+  renderConvert();
+}
+
+function renderConvertAmount() {
+  const out = document.getElementById('convertResult');
+  const amount = parseFloat(document.getElementById('amount').value);
+  const from = document.getElementById('fromCur').value;
+  const to = document.getElementById('toCur').value;
+  if (!ratesPerCNY) { out.textContent = '汇率加载中…'; return; }
+  if (isNaN(amount)) { out.textContent = '请输入金额'; return; }
+  // 经人民币换算：先把 from 换成 CNY，再换成 to
+  const inCNY = amount / ratesPerCNY[from];
+  const result = inCNY * ratesPerCNY[to];
+  out.textContent = `${fmtMoney(amount, from)} = ${fmtMoney(result, to)}`;
+}
+
+async function fetchRates() {
+  const el = document.getElementById('rates');
+  try {
+    const res = await fetch('https://api.frankfurter.dev/v1/latest?base=CNY&symbols=AUD,JPY,USD');
+    if (!res.ok) throw new Error('http ' + res.status);
+    const data = await res.json();
+    ratesPerCNY = { CNY: 1, AUD: data.rates.AUD, JPY: data.rates.JPY, USD: data.rates.USD };
+    rateDate = data.date || '';
+    rateSource = 'Frankfurter / 欧洲央行参考价';
+  } catch (e) {
+    try {
+      const res2 = await fetch('https://open.er-api.com/v6/latest/CNY');
+      if (!res2.ok) throw new Error('http ' + res2.status);
+      const data2 = await res2.json();
+      ratesPerCNY = { CNY: 1, AUD: data2.rates.AUD, JPY: data2.rates.JPY, USD: data2.rates.USD };
+      rateDate = data2.time_last_update_utc ? data2.time_last_update_utc.slice(0, 10) : '';
+      rateSource = 'open.er-api.com（备用）';
+    } catch (e2) {
+      ratesPerCNY = null;
+    }
+  }
+  renderRates();
+}
+
+['amount','fromCur','toCur'].forEach(id => document.getElementById(id).addEventListener('input', renderConvertAmount));
+document.getElementById('swapBtn').addEventListener('click', () => {
+  const f = document.getElementById('fromCur');
+  const t = document.getElementById('toCur');
+  const tmp = f.value; f.value = t.value; t.value = tmp;
+  renderConvertAmount();
+});
+document.getElementById('refreshRates').addEventListener('click', fetchRates);
+
+renderLive();
+setInterval(renderLive, 1000);
+setNow();
+fetchRates();
+setInterval(fetchRates, 30 * 60 * 1000);
+</script>
+</body>
+</html>
