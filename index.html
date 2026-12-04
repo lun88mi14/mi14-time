@@ -15,6 +15,7 @@
   .row>*{flex:1}
   button{font-size:14px;padding:9px;border:1px solid #ddd;background:#f6f6f6;border-radius:8px;cursor:pointer}
   button.primary{background:#222;color:#fff;border-color:#222}
+  .linkbtn{background:none;border:none;color:#666;font-size:13px;padding:2px 0;text-decoration:underline;cursor:pointer}
   .card{border:1px solid #e5e5e5;border-radius:12px;padding:10px 12px;margin-top:8px}
   .card .place{font-size:13px;color:#666}
   .card .time{font-size:20px;font-weight:700;margin:2px 0}
@@ -48,8 +49,9 @@
 </select>
 <label for="cn">输入时间</label>
 <input type="datetime-local" id="cn">
+<div style="text-align:right"><button class="linkbtn" id="nowBtn">回到现在</button></div>
 <div class="row">
-  <button class="primary" id="nowBtn">现在</button>
+  <button class="primary" id="convertBtn">换算</button>
   <button id="copyBtn">复制结果</button>
 </div>
 <div id="results"></div>
@@ -187,6 +189,7 @@ function setNow() {
 
 input.addEventListener('input', renderConvert);
 inputZone.addEventListener('change', renderConvert);
+document.getElementById('convertBtn').addEventListener('click', renderConvert);
 document.getElementById('nowBtn').addEventListener('click', setNow);
 document.getElementById('copyBtn').addEventListener('click', async () => {
   const text = results.innerText || '';
