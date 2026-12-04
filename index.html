@@ -41,6 +41,8 @@
   <option value="Asia/Shanghai" selected>中国 · 北京</option>
   <option value="Australia/Sydney">澳洲 · 悉尼</option>
   <option value="Asia/Tokyo">日本 · 东京</option>
+  <option value="Europe/London">英国 · 伦敦</option>
+  <option value="Europe/Berlin">德国 · 柏林</option>
   <option value="America/Los_Angeles">美国 · 洛杉矶</option>
   <option value="America/New_York">美国 · 纽约</option>
 </select>
@@ -70,6 +72,8 @@
       <option value="AUD" selected>澳元 AUD</option>
       <option value="USD">美元 USD</option>
       <option value="JPY">日元 JPY</option>
+      <option value="GBP">英镑 GBP</option>
+      <option value="EUR">欧元 EUR</option>
       <option value="CNY">人民币 CNY</option>
     </select>
   </div>
@@ -80,6 +84,8 @@
       <option value="USD">美元 USD</option>
       <option value="AUD">澳元 AUD</option>
       <option value="JPY">日元 JPY</option>
+      <option value="GBP">英镑 GBP</option>
+      <option value="EUR">欧元 EUR</option>
     </select>
   </div>
 </div>
@@ -88,7 +94,7 @@
 </div>
 <div class="result" id="convertResult">汇率加载中…</div>
 
-<p class="note">时间在浏览器里算，不发到任何地方。汇率来自 Frankfurter（欧洲央行参考价），失败时自动换备用接口 open.er-api.com。澳洲默认悉尼时间，美国同时显示洛杉矶和纽约。</p>
+<p class="note">时间在浏览器里算，不发到任何地方。汇率来自 Frankfurter（欧洲央行参考价），失败时自动换备用接口 open.er-api.com。澳洲默认悉尼时间，欧洲是伦敦和柏林，美国同时显示洛杉矶和纽约。</p>
 
 <script>
 // ---- 时间 ----
@@ -124,6 +130,8 @@ const LIVE_ZONES = [
   { name: '中国 · 北京', tz: 'Asia/Shanghai' },
   { name: '澳洲 · 悉尼', tz: 'Australia/Sydney' },
   { name: '日本 · 东京', tz: 'Asia/Tokyo' },
+  { name: '英国 · 伦敦', tz: 'Europe/London' },
+  { name: '德国 · 柏林', tz: 'Europe/Berlin' },
   { name: '美国 · 洛杉矶', tz: 'America/Los_Angeles' },
   { name: '美国 · 纽约', tz: 'America/New_York' },
 ];
@@ -131,6 +139,8 @@ const CONVERT_ZONES = [
   { name: '中国 · 北京', tz: 'Asia/Shanghai' },
   { name: '澳洲 · 悉尼', tz: 'Australia/Sydney' },
   { name: '日本 · 东京', tz: 'Asia/Tokyo' },
+  { name: '英国 · 伦敦', tz: 'Europe/London' },
+  { name: '德国 · 柏林', tz: 'Europe/Berlin' },
   { name: '美国 · 洛杉矶', tz: 'America/Los_Angeles' },
   { name: '美国 · 纽约', tz: 'America/New_York' },
 ];
@@ -144,6 +154,8 @@ function rateText(tz) {
   if (typeof ratesPerCNY === 'undefined' || !ratesPerCNY) return '汇率加载中…';
   if (tz === 'Australia/Sydney') return `1 AUD = ${(1 / ratesPerCNY.AUD).toFixed(2)} CNY`;
   if (tz === 'Asia/Tokyo') return `100 JPY = ${(100 / ratesPerCNY.JPY).toFixed(2)} CNY`;
+  if (tz === 'Europe/London') return `1 GBP = ${(1 / ratesPerCNY.GBP).toFixed(2)} CNY`;
+  if (tz === 'Europe/Berlin') return `1 EUR = ${(1 / ratesPerCNY.EUR).toFixed(2)} CNY`;
   if (tz === 'America/Los_Angeles' || tz === 'America/New_York') return `1 USD = ${(1 / ratesPerCNY.USD).toFixed(2)} CNY`;
   return '基准 · 1 CNY';
 }
@@ -208,10 +220,14 @@ function renderRates() {
   }
   const aud = perForeignInCNY('AUD');
   const usd = perForeignInCNY('USD');
+  const gbp = perForeignInCNY('GBP');
+  const eur = perForeignInCNY('EUR');
   const jpy100 = perForeignInCNY('JPY') * 100;
   el.innerHTML = [
     { name: '澳元 AUD', main: `1 AUD = ${aud.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.AUD.toFixed(4)} AUD` },
     { name: '美元 USD', main: `1 USD = ${usd.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.USD.toFixed(4)} USD` },
+    { name: '英镑 GBP', main: `1 GBP = ${gbp.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.GBP.toFixed(4)} GBP` },
+    { name: '欧元 EUR', main: `1 EUR = ${eur.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.EUR.toFixed(4)} EUR` },
     { name: '日元 JPY', main: `100 JPY = ${jpy100.toFixed(2)} CNY`, sub: `1 CNY = ${ratesPerCNY.JPY.toFixed(2)} JPY` },
   ].map(x => `<div class="card"><div class="place">${x.name}</div><div class="time">${x.main}</div><div class="sub2">${x.sub}</div></div>`).join('');
   meta.textContent = rateDate ? `汇率日期：${rateDate} · 来源：${rateSource}` : `来源：${rateSource}`;
@@ -236,10 +252,10 @@ function renderConvertAmount() {
 async function fetchRates() {
   const el = document.getElementById('rates');
   try {
-    const res = await fetch('https://api.frankfurter.dev/v1/latest?base=CNY&symbols=AUD,JPY,USD');
+    const res = await fetch('https://api.frankfurter.dev/v1/latest?base=CNY&symbols=AUD,JPY,USD,GBP,EUR');
     if (!res.ok) throw new Error('http ' + res.status);
     const data = await res.json();
-    ratesPerCNY = { CNY: 1, AUD: data.rates.AUD, JPY: data.rates.JPY, USD: data.rates.USD };
+    ratesPerCNY = { CNY: 1, AUD: data.rates.AUD, JPY: data.rates.JPY, USD: data.rates.USD, GBP: data.rates.GBP, EUR: data.rates.EUR };
     rateDate = data.date || '';
     rateSource = 'Frankfurter / 欧洲央行参考价';
   } catch (e) {
@@ -247,7 +263,7 @@ async function fetchRates() {
       const res2 = await fetch('https://open.er-api.com/v6/latest/CNY');
       if (!res2.ok) throw new Error('http ' + res2.status);
       const data2 = await res2.json();
-      ratesPerCNY = { CNY: 1, AUD: data2.rates.AUD, JPY: data2.rates.JPY, USD: data2.rates.USD };
+      ratesPerCNY = { CNY: 1, AUD: data2.rates.AUD, JPY: data2.rates.JPY, USD: data2.rates.USD, GBP: data2.rates.GBP, EUR: data2.rates.EUR };
       rateDate = data2.time_last_update_utc ? data2.time_last_update_utc.slice(0, 10) : '';
       rateSource = 'open.er-api.com（备用）';
     } catch (e2) {
