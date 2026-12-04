@@ -35,8 +35,16 @@
 <div id="live"></div>
 
 <h2>时间换算</h2>
-<p class="sub">输入中国时间，看看澳洲、日本、美国是几点。</p>
-<label for="cn">中国时间（Asia/Shanghai）</label>
+<p class="sub">点下面选地区，输入那个地区的时间，看看其他地区是几点。</p>
+<label for="inputZone">输入地区</label>
+<select id="inputZone">
+  <option value="Asia/Shanghai" selected>中国 · 北京</option>
+  <option value="Australia/Sydney">澳洲 · 悉尼</option>
+  <option value="Asia/Tokyo">日本 · 东京</option>
+  <option value="America/Los_Angeles">美国 · 洛杉矶</option>
+  <option value="America/New_York">美国 · 纽约</option>
+</select>
+<label for="cn">输入时间</label>
 <input type="datetime-local" id="cn">
 <div class="row">
   <button class="primary" id="nowBtn">现在</button>
@@ -91,11 +99,11 @@ function tzOffsetMs(date, tz) {
   const asUTC = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
   return asUTC - date.getTime();
 }
-function chinaWallToDate(y, mo, d, h, mi) {
+function zonedWallToDate(y, mo, d, h, mi, tz) {
   let guess = Date.UTC(y, mo - 1, d, h, mi, 0);
-  let off = tzOffsetMs(new Date(guess), 'Asia/Shanghai');
+  let off = tzOffsetMs(new Date(guess), tz);
   let utc = guess - off;
-  off = tzOffsetMs(new Date(utc), 'Asia/Shanghai');
+  off = tzOffsetMs(new Date(utc), tz);
   utc = guess - off;
   return new Date(utc);
 }
@@ -105,8 +113,8 @@ function fmt(date, tz) {
 function fmtSec(date, tz) {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(date);
 }
-function toInputValue(date) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+function toInputValue(date, tz) {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
   const p = {};
   for (const x of parts) p[x.type] = x.value;
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
@@ -120,6 +128,7 @@ const LIVE_ZONES = [
   { name: '美国 · 纽约', tz: 'America/New_York' },
 ];
 const CONVERT_ZONES = [
+  { name: '中国 · 北京', tz: 'Asia/Shanghai' },
   { name: '澳洲 · 悉尼', tz: 'Australia/Sydney' },
   { name: '日本 · 东京', tz: 'Asia/Tokyo' },
   { name: '美国 · 洛杉矶', tz: 'America/Los_Angeles' },
@@ -127,6 +136,7 @@ const CONVERT_ZONES = [
 ];
 
 const input = document.getElementById('cn');
+const inputZone = document.getElementById('inputZone');
 const results = document.getElementById('results');
 const liveEl = document.getElementById('live');
 
@@ -151,7 +161,7 @@ function renderConvert() {
   const [d, t] = input.value.split('T');
   const [y, mo, da] = d.split('-').map(Number);
   const [h, mi] = t.split(':').map(Number);
-  const date = chinaWallToDate(y, mo, da, h, mi);
+  const date = zonedWallToDate(y, mo, da, h, mi, inputZone.value);
   results.innerHTML = CONVERT_ZONES.map(z => {
     const wd = new Intl.DateTimeFormat('zh-CN', { timeZone: z.tz, weekday: 'long' }).format(date);
     return `<div class="card"><div class="place">${z.name}</div><div class="time-row"><div class="time">${fmt(date, z.tz)}</div><div class="rate">${rateText(z.tz)}</div></div><div class="week">${wd}</div></div>`;
@@ -159,15 +169,17 @@ function renderConvert() {
 }
 
 function setNow() {
-  input.value = toInputValue(new Date());
+  input.value = toInputValue(new Date(), inputZone.value);
   renderConvert();
 }
 
 input.addEventListener('input', renderConvert);
+inputZone.addEventListener('change', renderConvert);
 document.getElementById('nowBtn').addEventListener('click', setNow);
 document.getElementById('copyBtn').addEventListener('click', async () => {
   const text = results.innerText || '';
-  try { await navigator.clipboard.writeText('中国 ' + input.value.replace('T',' ') + '\n' + text); } catch(e) {}
+  const zoneName = inputZone.options[inputZone.selectedIndex].text;
+  try { await navigator.clipboard.writeText(zoneName + ' ' + input.value.replace('T',' ') + '\n' + text); } catch(e) {}
 });
 
 // ---- 汇率 ----
